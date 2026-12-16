@@ -1,0 +1,25 @@
+# Which model llama-server serves. Change here, then:
+#   kubectl apply -k k8s/ && kubectl -n ai rollout restart deploy/llama-server
+#
+# Options measured on the BC-250 (Vulkan, gen tok/s at 24 CU -> 40 CU):
+#   Qwen3.5-35B-A3B UD-IQ2_M  10.6 GiB  ~59.5 -> ~78.7   (default: best quality/speed)
+#   gpt-oss-20b MXFP4         11.3 GiB  ~66   -> ~87.5
+#   Qwen3.5-9B Q4_K_M          5.3 GiB  ~23   -> ~31     (most headroom, long context)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: llama-model
+  namespace: ai
+data:
+  MODEL_FILE: Qwen3.5-35B-A3B-UD-IQ2_M.gguf
+  MODEL_URL: https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/main/Qwen3.5-35B-A3B-UD-IQ2_M.gguf
+  MODEL_ALIAS: qwen3.5-35b-a3b
+  # 32K context, 1 slot. KV q8_0: q4_0 saves memory but collapses models with few KV heads.
+  CTX_SIZE: "32768"
+  PARALLEL: "1"
+  KV_TYPE: q8_0
+  # Alternatives:
+  # MODEL_FILE: gpt-oss-20b-MXFP4.gguf
+  # MODEL_URL:  https://huggingface.co/ggml-org/gpt-oss-20b-GGUF/resolve/main/gpt-oss-20b-MXFP4.gguf
+  # MODEL_FILE: Qwen3.5-9B-Q4_K_M.gguf
+  # MODEL_URL:  https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf

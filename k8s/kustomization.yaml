@@ -1,0 +1,10 @@
+# kubectl apply -k k8s/
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - 00-namespaces.yaml
+  - 10-generic-device-plugin.yaml
+  - 15-model-config.yaml
+  - 20-llama-server.yaml
+  - 30-open-webui.yaml
+  - 40-node-exporter.yaml

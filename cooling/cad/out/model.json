@@ -1,0 +1,40 @@
+{
+  "case_mm": [
+    384.0,
+    257.5,
+    113.0
+  ],
+  "case_litres": 11.2,
+  "fin_face_mm": [
+    119.0,
+    26.0
+  ],
+  "fin_length_mm": 252.0,
+  "roofed_fin_length_mm": 161.0,
+  "exhaust_window_over_fins_mm": 89.0,
+  "fin_count": 60,
+  "intake_fan_thickness_mm": 25.0,
+  "duct_length_mm": 34.0,
+  "board_frame_note": "X length (+front), Y width (-Y connector edge), Z thickness (+Z fins)",
+  "intake_duct_bbox_mm": [
+    63.0,
+    124.2,
+    120.0
+  ],
+  "intake_duct_watertight": true,
+  "intake_duct_volume_cm3": 77.5,
+  "fin_roof_sleeve_bbox_mm": [
+    161.0,
+    124.2,
+    25.6
+  ],
+  "fin_roof_sleeve_watertight": true,
+  "fin_roof_sleeve_volume_cm3": 55.2,
+  "exhaust_hood_bbox_mm": [
+    122.0,
+    124.2,
+    32.6
+  ],
+  "exhaust_hood_watertight": true,
+  "exhaust_hood_volume_cm3": 56.0
+}

@@ -1,0 +1,268 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "BC-250 AI Lab — build and validation phases",
+    "output": "build-workflow.html",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "happy-path",
+        "label": "Parts to serving",
+        "focus": [
+          "procure",
+          "assemble",
+          "install",
+          "tune",
+          "bench24",
+          "cu40",
+          "k3s"
+        ],
+        "note": "Follow the build from parts on the bench to a soak-tested k3s inference node."
+      },
+      {
+        "id": "measure-loop",
+        "label": "Measure every step",
+        "focus": [
+          "tune",
+          "bench24",
+          "cu40",
+          "unstable"
+        ],
+        "note": "Each step is benchmarked; bad CUs or heat send you back to re-bench with a mask or clock cap."
+      }
+    ],
+    "viewBox": [
+      1180,
+      660
+    ],
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "frontend": {
+          "label": "Hands-on hardware"
+        },
+        "backend": {
+          "label": "Install / measure"
+        },
+        "security": {
+          "label": "Gate / risky change"
+        },
+        "cloud": {
+          "label": "Platform"
+        },
+        "external": {
+          "label": "Inputs"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "hardware",
+      "label": "Build: hardware + OS"
+    },
+    {
+      "id": "perf",
+      "label": "Tune + unlock (measured)"
+    },
+    {
+      "id": "platform",
+      "label": "Platform (k3s)"
+    },
+    {
+      "id": "exceptions",
+      "label": "Stop conditions",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "build",
+      "label": "Build",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "tune",
+      "label": "Tune + measure",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "serve",
+      "label": "Unlock + serve",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "procure",
+    "assemble",
+    "install",
+    "tune",
+    "bench24",
+    "cu40",
+    "k3s"
+  ],
+  "nodes": [
+    {
+      "id": "procure",
+      "lane": "hardware",
+      "col": 0,
+      "type": "external",
+      "label": "Procure",
+      "sublabel": "PSU · fans · pads",
+      "width": 150
+    },
+    {
+      "id": "assemble",
+      "lane": "hardware",
+      "col": 1,
+      "type": "frontend",
+      "label": "Assemble + cool",
+      "sublabel": "PTM7950 · duct",
+      "tag": "idle < 50 °C",
+      "width": 150
+    },
+    {
+      "id": "install",
+      "lane": "hardware",
+      "col": 2,
+      "type": "backend",
+      "label": "Fedora 43 Server",
+      "sublabel": "kernel pinned",
+      "width": 150
+    },
+    {
+      "id": "tune",
+      "lane": "perf",
+      "col": 2,
+      "type": "security",
+      "label": "setup-host base",
+      "sublabel": "TTM · ACPI · governor",
+      "tag": "health-check",
+      "width": 150
+    },
+    {
+      "id": "bench24",
+      "lane": "perf",
+      "col": 3,
+      "type": "backend",
+      "label": "Bench 24 CU",
+      "sublabel": "pp512 ≈ 230 tok/s",
+      "width": 150
+    },
+    {
+      "id": "cu40",
+      "lane": "perf",
+      "col": 4,
+      "type": "security",
+      "label": "40-CU unlock",
+      "sublabel": "WGP health test",
+      "tag": "+32 % gen",
+      "width": 150
+    },
+    {
+      "id": "k3s",
+      "lane": "platform",
+      "col": 5,
+      "type": "cloud",
+      "label": "k3s + llama-server",
+      "sublabel": "24 h soak ≤ 85 °C",
+      "tag": "serving",
+      "width": 150
+    },
+    {
+      "id": "unstable",
+      "lane": "exceptions",
+      "col": 4,
+      "type": "security",
+      "label": "Bad WGP / too hot",
+      "sublabel": "mask CUs or cap clock",
+      "width": 150
+    }
+  ],
+  "edges": [
+    {
+      "id": "procure-assemble",
+      "from": "procure",
+      "to": "assemble"
+    },
+    {
+      "id": "assemble-install",
+      "from": "assemble",
+      "to": "install",
+      "label": "boots",
+      "variant": "emphasis"
+    },
+    {
+      "id": "install-tune",
+      "from": "install",
+      "to": "tune"
+    },
+    {
+      "id": "tune-bench",
+      "from": "tune",
+      "to": "bench24",
+      "label": "reboot",
+      "variant": "emphasis"
+    },
+    {
+      "id": "bench-cu40",
+      "from": "bench24",
+      "to": "cu40"
+    },
+    {
+      "id": "cu40-k3s",
+      "from": "cu40",
+      "to": "k3s",
+      "label": "pass",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cu40-unstable",
+      "from": "cu40",
+      "to": "unstable",
+      "label": "fail",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "unstable-bench",
+      "from": "unstable",
+      "to": "bench24",
+      "label": "re-bench",
+      "variant": "dashed",
+      "role": "return"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Exit criteria",
+      "items": [
+        "health-check.sh: 0 failures; pp512 ≈ 370 at 40 CU",
+        "35B-A3B ≥ 70 tok/s, 24 h soak clean"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Stop conditions",
+      "items": [
+        "Any WGP error → mask or revert",
+        "Edge > 85 °C → keep the 1500 MHz cap"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Evidence",
+      "items": [
+        "bench.sh logs tok/s + temps per label",
+        "Results kept in bench/results/"
+      ]
+    }
+  ]
+}

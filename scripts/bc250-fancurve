@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# bc250-fancurve — temperature-driven fan control for the AMD BC-250.
+#
+# Reads max(GPU edge, CPU Tctl) from hwmon, maps it through a curve, and writes
+# PWM to the nct6687 (out-of-tree driver, Fred78290/nct6687d) channels that
+# drive the fan hub. Uses the driver's fan_control_watchdog lease: if this
+# daemon dies or hangs, the driver returns the fans to the firmware curve.
+#
+# Usage:
+#   bc250-fancurve               run the control loop (systemd service)
+#   bc250-fancurve --dry-run     print temps and the PWM it would set, change nothing
+#   bc250-fancurve --identify    spin each PWM channel down in turn to map headers
+#   bc250-fancurve --status      print sensors, channels and current PWM
+#
+# Config: /etc/bc250-fancurve.conf (override path with BC250_FANCURVE_CONF)
+
+set -uo pipefail
+
+CONF="${BC250_FANCURVE_CONF:-/etc/bc250-fancurve.conf}"
+
+# ---- defaults (overridden by config) ----------------------------------------
+PWM_CHANNELS="2"
+CURVE="40:35 55:45 65:60 72:75 78:90 82:100"
+MIN_PWM_PERCENT=35
+HYSTERESIS_C=3
+INTERVAL=2
+WATCHDOG_S=15
+FAILSAFE_PWM_PERCENT=100
+
+# shellcheck disable=SC1090
+[[ -r "$CONF" ]] && source "$CONF"
+
+log() { printf '%s bc250-fancurve: %s\n' "$(date '+%F %T')" "$*" >&2; }
+
+# ---- hwmon discovery ----------------------------------------------------------
+hwmon_by_name() { # $1 = hwmon name -> prints all matching dirs
+  local d
+  for d in /sys/class/hwmon/hwmon*; do
+    [[ -r "$d/name" ]] && [[ "$(<"$d/name")" == "$1" ]] && echo "$d"
+  done
+}
+
+find_nct() {
+  # The in-kernel nct6683 also registers as "nct6687"; only the out-of-tree
+  # driver has fan_control_watchdog and writable pwm, so require that.
+  local d
+  for d in $(hwmon_by_name nct6687); do
+    [[ -e "$d/fan_control_watchdog" ]] && { echo "$d"; return 0; }
+  done
+  return 1
+}
+
+GPU_TEMP_FILE=""
+CPU_TEMP_FILE=""
+find_temp_sources() {
+  local d
+  d="$(hwmon_by_name amdgpu | head -n1)"
+  [[ -n "$d" && -r "$d/temp1_input" ]] && GPU_TEMP_FILE="$d/temp1_input"
+  d="$(hwmon_by_name k10temp | head -n1)"
+  [[ -n "$d" && -r "$d/temp1_input" ]] && CPU_TEMP_FILE="$d/temp1_input"
+}
+
+read_temp_c() { # $1 file -> integer °C or empty
+  local v
+  [[ -n "$1" && -r "$1" ]] || return 1
+  v="$(<"$1")" || return 1
+  [[ "$v" =~ ^[0-9]+$ ]] || return 1
+  echo $(( v / 1000 ))
+}
+
+max_temp() {
+  local g c m=""
+  g="$(read_temp_c "$GPU_TEMP_FILE" 2>/dev/null || true)"
+  c="$(read_temp_c "$CPU_TEMP_FILE" 2>/dev/null || true)"
+  for t in $g $c; do
+    [[ -z "$m" || "$t" -gt "$m" ]] && m="$t"
+  done
+  echo "${m}"
+}
+
+# ---- curve ----------------------------------------------------------------------
+curve_percent() { # $1 temp °C -> percent (linear interpolation)
+  local t="$1" prev_t="" prev_p="" pt pp pair
+  for pair in $CURVE; do
+    pt="${pair%%:*}"; pp="${pair##*:}"
+    if (( t <= pt )); then
+      if [[ -z "$prev_t" ]]; then echo "$pp"; return; fi
+      echo $(( prev_p + (pp - prev_p) * (t - prev_t) / (pt - prev_t) ))
+      return
+    fi
+    prev_t="$pt"; prev_p="$pp"
+  done
+  echo "${prev_p:-100}"
+}
+
+pct_to_pwm() { echo $(( $1 * 255 / 100 )); }
+
+# ---- PWM control ------------------------------------------------------------------
+NCT=""
+set_manual() {
+  local ch
+  for ch in $PWM_CHANNELS; do echo 1 > "$NCT/pwm${ch}_enable"; done
+}
+set_pwm() { # $1 raw 0-255
+  local ch
+  for ch in $PWM_CHANNELS; do echo "$1" > "$NCT/pwm${ch}"; done
+}
+refresh_watchdog() { echo "$WATCHDOG_S" > "$NCT/fan_control_watchdog"; }
+
+restore_firmware() {
+  [[ -n "$NCT" ]] || return 0
+  local ch
+  for ch in $PWM_CHANNELS; do echo 2 > "$NCT/pwm${ch}_enable" 2>/dev/null || true; done
+  echo 0 > "$NCT/fan_control_watchdog" 2>/dev/null || true
+  log "fans returned to firmware control"
+}
+
+# ---- modes ------------------------------------------------------------------------
+status() {
+  find_temp_sources
+  echo "config        : $CONF"
+  echo "GPU temp file : ${GPU_TEMP_FILE:-<none>}  -> $(read_temp_c "$GPU_TEMP_FILE" 2>/dev/null || echo n/a) °C"
+  echo "CPU temp file : ${CPU_TEMP_FILE:-<none>}  -> $(read_temp_c "$CPU_TEMP_FILE" 2>/dev/null || echo n/a) °C"
+  if NCT="$(find_nct)"; then
+    echo "nct6687       : $NCT"
+    local f n
+    for f in "$NCT"/pwm[1-8]; do
+      [[ -e "$f" ]] || continue
+      n="${f##*pwm}"
+      printf '  pwm%s = %-3s enable=%s  fan%s=%s rpm\n' "$n" "$(<"$f")" \
+        "$(<"${f}_enable")" "$n" "$(cat "$NCT/fan${n}_input" 2>/dev/null || echo n/a)"
+    done
+  else
+    echo "nct6687       : NOT FOUND (install Fred78290/nct6687d, block nct6683)"
+  fi
+}
+
+identify() {
+  NCT="$(find_nct)" || { log "nct6687 (out-of-tree) not found"; exit 1; }
+  trap 'restore_firmware' EXIT INT TERM
+  local f n
+  for f in "$NCT"/pwm[1-8]; do
+    [[ -e "$f" ]] || continue
+    n="${f##*pwm}"
+    echo "== pwm$n -> 30 % for 8 s (watch which fans slow down)"
+    echo 30 > "$NCT/fan_control_watchdog"
+    echo 1 > "$NCT/pwm${n}_enable"; echo 77 > "$NCT/pwm${n}"
+    sleep 8
+    grep -H . "$NCT"/fan[1-9]_input 2>/dev/null | sed 's#.*/##'
+    echo 2 > "$NCT/pwm${n}_enable"
+    sleep 4
+  done
+}
+
+run() {
+  local dry="$1"
+  find_temp_sources
+  [[ -z "$GPU_TEMP_FILE$CPU_TEMP_FILE" ]] && log "WARNING: no temperature source found; using failsafe ${FAILSAFE_PWM_PERCENT}%"
+  log "gpu=${GPU_TEMP_FILE:-none} cpu=${CPU_TEMP_FILE:-none} channels=[$PWM_CHANNELS] curve=[$CURVE]"
+
+  if [[ "$dry" != 1 ]]; then
+    NCT="$(find_nct)" || { log "nct6687 (out-of-tree) not found; exiting"; exit 1; }
+    trap 'restore_firmware; exit 0' INT TERM
+    trap 'restore_firmware' EXIT
+    refresh_watchdog
+    set_manual
+  fi
+
+  local eff="" last_raw="" t pct raw
+  while true; do
+    t="$(max_temp)"
+    if [[ -z "$t" ]]; then
+      pct="$FAILSAFE_PWM_PERCENT"
+    else
+      # hysteresis on the controlling temperature
+      if [[ -z "$eff" ]] || (( t > eff )) || (( eff - t >= HYSTERESIS_C )); then eff="$t"; fi
+      pct="$(curve_percent "$eff")"
+      (( pct < MIN_PWM_PERCENT )) && pct="$MIN_PWM_PERCENT"
+      (( pct > 100 )) && pct=100
+    fi
+    raw="$(pct_to_pwm "$pct")"
+
+    if [[ "$dry" == 1 ]]; then
+      echo "temp=${t:-n/a}°C eff=${eff:-n/a}°C -> ${pct}% (pwm ${raw})"
+    else
+      refresh_watchdog
+      if [[ "$raw" != "$last_raw" ]]; then
+        set_pwm "$raw"
+        last_raw="$raw"
+      fi
+    fi
+    sleep "$INTERVAL"
+  done
+}
+
+case "${1:-}" in
+  --dry-run)  run 1 ;;
+  --identify) identify ;;
+  --status)   status ;;
+  "")         run 0 ;;
+  *) echo "usage: $0 [--dry-run|--identify|--status]" >&2; exit 2 ;;
+esac

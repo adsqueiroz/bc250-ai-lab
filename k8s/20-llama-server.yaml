@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llama-server
+  namespace: ai
+  labels: {app.kubernetes.io/name: llama-server}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate            # never two models on one board (shared 16 GB pool)
+  selector:
+    matchLabels: {app.kubernetes.io/name: llama-server}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: llama-server}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      nodeSelector:
+        bc250.io/gpu: gfx1013
+      terminationGracePeriodSeconds: 30
+      initContainers:
+        # Downloads the GGUF once to the node's NVMe; skipped if already present.
+        - name: fetch-model
+          image: docker.io/curlimages/curl:latest
+          envFrom: [{configMapRef: {name: llama-model}}]
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              f="/models/${MODEL_FILE}"
+              if [ -s "$f" ]; then echo "model present: $f"; exit 0; fi
+              echo "downloading $MODEL_URL"
+              curl -fL --retry 5 -C - -o "$f.part" "$MODEL_URL"
+              mv "$f.part" "$f"
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - {name: models, mountPath: /models}
+      containers:
+        - name: llama-server
+          # Pin a build tag (server-vulkan-bNNNN) once you have a known-good one.
+          image: ghcr.io/ggml-org/llama.cpp:server-vulkan
+          envFrom: [{configMapRef: {name: llama-model}}]
+          args:
+            - --model
+            - /models/$(MODEL_FILE)
+            - --alias
+            - $(MODEL_ALIAS)
+            - --n-gpu-layers
+            - "99"
+            - --flash-attn
+            - "on"
+            - --ctx-size
+            - $(CTX_SIZE)
+            - --parallel
+            - $(PARALLEL)
+            - --cache-type-k
+            - $(KV_TYPE)
+            - --cache-type-v
+            - $(KV_TYPE)
+            - --jinja
+            - --metrics
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+          ports:
+            - {containerPort: 8080, name: http}
+          resources:
+            requests:
+              cpu: "4"
+              memory: 1Gi
+            limits:
+              squat.ai/gpu: 1
+              # No memory limit on purpose: model weights/KV live in GTT (kernel
+              # TTM memory), which is likely not charged to this cgroup; a limit
+              # would not protect the node and could OOM-kill during load.
+          startupProbe:          # PCIe 2.0 x2 NVMe: big models take a while to load
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            failureThreshold: 5
+          volumeMounts:
+            - {name: models, mountPath: /models, readOnly: true}
+      volumes:
+        - name: models
+          hostPath: {path: /var/lib/bc250/models, type: DirectoryOrCreate}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llama-server
+  namespace: ai
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: llama-server}
+  ports:
+    - {name: http, port: 8080, targetPort: http, nodePort: 30808}

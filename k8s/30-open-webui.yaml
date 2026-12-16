@@ -1,0 +1,72 @@
+# Open WebUI talks to llama-server's OpenAI-compatible API.
+# It prefers to run on a node WITHOUT the BC-250 GPU label so the 16 GB pool stays
+# free for the model; on a single-node cluster it runs on the BC-250 anyway.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: open-webui-data
+  namespace: ai
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests: {storage: 2Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: open-webui
+  namespace: ai
+  labels: {app.kubernetes.io/name: open-webui}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: open-webui}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: open-webui}
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - {key: bc250.io/gpu, operator: DoesNotExist}
+      containers:
+        - name: open-webui
+          image: ghcr.io/open-webui/open-webui:v0.13.4
+          env:
+            - {name: OPENAI_API_BASE_URL, value: "http://llama-server.ai.svc.cluster.local:8080/v1"}
+            - {name: OPENAI_API_KEY, value: "none"}
+            - {name: ENABLE_OLLAMA_API, value: "false"}
+            # Use the OpenAI-compatible engine for embeddings instead of loading a local
+            # sentence-transformers model into the shared RAM. RAG needs an embeddings
+            # endpoint (e.g. a second small llama-server with --embeddings) to work.
+            - {name: RAG_EMBEDDING_ENGINE, value: "openai"}
+            - {name: WEBUI_AUTH, value: "true"}
+          ports:
+            - {containerPort: 8080, name: http}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 15
+          volumeMounts:
+            - {name: data, mountPath: /app/backend/data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: open-webui-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: open-webui
+  namespace: ai
+spec:
+  type: NodePort
+  selector: {app.kubernetes.io/name: open-webui}
+  ports:
+    - {name: http, port: 8080, targetPort: http, nodePort: 30080}

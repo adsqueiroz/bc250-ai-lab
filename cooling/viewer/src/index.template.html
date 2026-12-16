@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 LLM Tower — 3D cooling concept</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0f141b;font:13px/1.35 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#e6edf3}
+  #stage{position:fixed;inset:0}
+  .labels{position:absolute;inset:0;pointer-events:none}
+  .lbl{background:rgba(15,20,27,.82);border:1px solid #3b4757;border-radius:6px;padding:3px 7px;font-size:12px;white-space:nowrap;color:#e6edf3;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+  #ui{position:fixed;top:14px;left:14px;width:270px;background:rgba(15,20,27,.9);border:1px solid #2b3644;border-radius:10px;padding:12px 14px}
+  #ui h1{font-size:15px;margin:0 0 4px}
+  #ui p{margin:0 0 10px;color:#9fb0c3;font-size:12px}
+  #ui .views{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+  #ui button{background:#1b2532;color:#e6edf3;border:1px solid #33465c;border-radius:6px;padding:6px;cursor:pointer;font:inherit}
+  #ui button:hover{background:#25344a}
+  #ui label{display:flex;align-items:center;gap:8px;margin:4px 0}
+  #ui input[type=range]{width:100%}
+  #legend{position:fixed;bottom:14px;left:14px;background:rgba(15,20,27,.9);border:1px solid #2b3644;border-radius:10px;padding:10px 14px;font-size:12px}
+  #legend span{display:inline-block;width:26px;height:6px;border-radius:3px;margin-right:6px;vertical-align:middle}
+  #title{position:fixed;top:14px;right:18px;text-align:right;color:#9fb0c3;font-size:12px}
+  #title b{color:#e6edf3;font-size:16px;display:block}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="title"><b>BC-250 LLM Tower — cooling concept</b>Z-flow push-pull tunnel · backplate impingement · isolated PSU</div>
+<div id="ui">
+  <h1>Views</h1>
+  <p>Drag to orbit · scroll to zoom · right-drag to pan</p>
+  <div class="views">
+    <button data-view="hero">Assembled</button>
+    <button data-view="exploded">Exploded</button>
+    <button data-view="airflow">Airflow</button>
+    <button data-view="section">Section cut</button>
+    <button data-view="backplate">Backplate side</button>
+    <button data-view="duct">Intake duct</button>
+    <button data-view="rack">3-node lab</button>
+  </div>
+  <label><input type="checkbox" id="cb_shell"> Case shell</label>
+  <label><input type="checkbox" id="cb_airflow"> Airflow paths</label>
+  <label><input type="checkbox" id="cb_labels"> Labels</label>
+  <label><input type="checkbox" id="cb_section"> Section cut (mid-plane)</label>
+  <label><input type="checkbox" id="cb_rack"> 3-node lab</label>
+  <label style="display:block">Explode <input type="range" id="sl_explode" min="0" max="1" step="0.01"></label>
+</div>
+<div id="legend">
+  <div><span style="background:linear-gradient(90deg,#38bdf8,#f43f5e)"></span>APU / fin tunnel (front → rear, out the side)</div>
+  <div><span style="background:linear-gradient(90deg,#34d399,#f59e0b)"></span>GDDR6 / backplate (side impingement)</div>
+  <div><span style="background:linear-gradient(90deg,#a78bfa,#e879f9)"></span>PSU (isolated compartment)</div>
+</div>
+<script>window.__MODEL__=/*MODEL*/;window.__GLB__="/*GLB*/";</script>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

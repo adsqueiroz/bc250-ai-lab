@@ -1,0 +1,19 @@
+# /etc/rancher/k3s/config.yaml — BC-250 single-node (server) profile
+write-kubeconfig-mode: "0640"
+
+# Save memory for the model: no bundled ingress / load balancer.
+# Services are exposed via NodePort; add traefik back if you need ingress.
+disable:
+  - traefik
+  - servicelb
+
+node-label:
+  - "bc250.io/gpu=gfx1013"
+  - "bc250.io/role=inference"
+
+kubelet-arg:
+  - "system-reserved=cpu=500m,memory=1Gi"
+  - "kube-reserved=cpu=250m,memory=512Mi"
+  - "eviction-hard=memory.available<500Mi,nodefs.available<10%"
+  - "image-gc-high-threshold=80"
+  - "image-gc-low-threshold=60"

@@ -1,0 +1,342 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "BC-250 AI Lab — LLM inference node on k3s",
+    "output": "system-architecture.html",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1160,
+      640
+    ],
+    "views": [
+      {
+        "id": "request-path",
+        "label": "Chat request path",
+        "focus": [
+          "clients",
+          "openwebui",
+          "svc",
+          "llama",
+          "gpu",
+          "mem"
+        ],
+        "note": "Prompts flow from the LAN via Open WebUI and the Service to one llama-server pod on the GPU."
+      },
+      {
+        "id": "gpu-access",
+        "label": "GPU access without ROCm",
+        "focus": [
+          "devplugin",
+          "llama",
+          "gpu"
+        ],
+        "note": "The device plugin gives /dev/dri/renderD128 to one pod; llama.cpp uses Vulkan RADV on gfx1013."
+      },
+      {
+        "id": "thermal-control",
+        "label": "Clocks and cooling",
+        "focus": [
+          "governor",
+          "gpu",
+          "fancurve",
+          "fans"
+        ],
+        "note": "Host daemons cap the GPU at 1500 MHz and drive fans from max(GPU, CPU) temperature."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "clients",
+      "type": "external",
+      "label": "LAN clients",
+      "sublabel": "browser · OpenAI SDK",
+      "pos": [
+        40,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "openwebui",
+      "type": "frontend",
+      "label": "Open WebUI",
+      "sublabel": "NodePort 30080",
+      "pos": [
+        270,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "svc",
+      "type": "messagebus",
+      "label": "llama-server Svc",
+      "sublabel": "NodePort 30808",
+      "pos": [
+        500,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "llama",
+      "type": "backend",
+      "label": "llama-server",
+      "sublabel": "Vulkan · FA · KV q8_0",
+      "pos": [
+        730,
+        110
+      ],
+      "size": [
+        160,
+        64
+      ],
+      "tag": "1 replica"
+    },
+    {
+      "id": "devplugin",
+      "type": "security",
+      "label": "Device plugin",
+      "sublabel": "squat.ai/gpu = 1",
+      "pos": [
+        970,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "fans",
+      "type": "external",
+      "label": "Fans ×3",
+      "sublabel": "PWM hub · push-pull",
+      "pos": [
+        270,
+        305
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "nvme",
+      "type": "database",
+      "label": "NVMe",
+      "sublabel": "GGUF models",
+      "pos": [
+        500,
+        305
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "PCIe 2.0 x2"
+    },
+    {
+      "id": "gpu",
+      "type": "cloud",
+      "label": "gfx1013 GPU",
+      "sublabel": "40 CU unlocked",
+      "pos": [
+        730,
+        305
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "mem",
+      "type": "database",
+      "label": "16 GB GDDR6",
+      "sublabel": "UMA · GTT 16 GiB",
+      "pos": [
+        970,
+        305
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "fancurve",
+      "type": "security",
+      "label": "bc250-fancurve",
+      "sublabel": "nct6687 + watchdog",
+      "pos": [
+        270,
+        490
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "governor",
+      "type": "security",
+      "label": "governor-smu",
+      "sublabel": "1000–1500 MHz",
+      "pos": [
+        730,
+        490
+      ],
+      "size": [
+        160,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "k3s cluster",
+      "wraps": [
+        "openwebui",
+        "svc",
+        "llama",
+        "devplugin"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "BC-250 hardware",
+      "wraps": [
+        "fans",
+        "nvme",
+        "gpu",
+        "mem"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Fedora 43 host services (systemd)",
+      "wraps": [
+        "fancurve",
+        "governor"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "client-ui",
+      "from": "clients",
+      "to": "openwebui",
+      "label": "HTTP",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-svc",
+      "from": "openwebui",
+      "to": "svc",
+      "label": "/v1 chat"
+    },
+    {
+      "id": "svc-llama",
+      "from": "svc",
+      "to": "llama"
+    },
+    {
+      "id": "plugin-llama",
+      "from": "devplugin",
+      "to": "llama",
+      "label": "renderD128",
+      "variant": "security"
+    },
+    {
+      "id": "llama-gpu",
+      "from": "llama",
+      "to": "gpu",
+      "label": "Vulkan RADV",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        810,
+        240
+      ]
+    },
+    {
+      "id": "gpu-mem",
+      "from": "gpu",
+      "to": "mem",
+      "label": "357 GB/s",
+      "variant": "emphasis"
+    },
+    {
+      "id": "nvme-gpu",
+      "from": "nvme",
+      "to": "gpu",
+      "label": "load",
+      "variant": "dashed"
+    },
+    {
+      "id": "gov-gpu",
+      "from": "governor",
+      "to": "gpu",
+      "label": "SMU clocks",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "fan-pwm",
+      "from": "fancurve",
+      "to": "fans",
+      "label": "PWM",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [
+        345,
+        402
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Inference",
+      "items": [
+        "Qwen3.5-35B-A3B IQ2_M: ~79 tok/s at 40 CU",
+        "One GPU pod per board (Recreate)",
+        "OpenAI API on NodePort 30808"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Thermals first",
+      "items": [
+        "Sealed duct, 2× P12 Max push-pull",
+        "80 mm fan on GDDR6 backplate",
+        "GPU capped at 1500 MHz for 24/7 load"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Memory budget",
+      "items": [
+        "512 MB carve-out + 16 GiB GTT",
+        "~13 GiB model + KV ceiling",
+        "Open WebUI preferably off-board"
+      ]
+    }
+  ]
+}

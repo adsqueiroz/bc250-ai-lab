@@ -1,0 +1,4 @@
+bench/results/*
+!bench/results/.gitkeep
+cooling/viewer/node_modules
+__pycache__/
