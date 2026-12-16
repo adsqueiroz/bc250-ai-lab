@@ -410,9 +410,6 @@ Interactive version: [`diagrams/build-workflow.html`](diagrams/build-workflow.ht
 ```
 bc250-ai-lab/
 ├── README.md                       ← this project plan
-├── personal-project/               ← personal projects, Safari/Helium history, AI brain notes
-│   ├── safari-history.md
-│   └── helium-history.md
 ├── docs/
 │   ├── host-tuning.md              ← OS, governor, memory, unlocks in depth
 │   ├── kubernetes.md               ← k3s design, ops, multi-node
